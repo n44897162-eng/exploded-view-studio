@@ -328,8 +328,9 @@ The engine creates a new geometry per part. For visible screw heads, rings, keys
 
 - `examples/camera/scene.json` — 10 modules, 78 parts, 1,502 g. Full-frame camera with body, sensor/IBIS, shutter, EVF, mainboard, battery, grip, thermal, optics, barrel. `design.preset: "atelier"`; preview in the same folder.
 - `examples/x450/scene.json` — 10 modules, 80 parts, 1,072 g. Quadrotor frame, four propulsion units, avionics, GNSS, gimbal, battery, gear. `design.preset: "signal"`; preview and exploded preview in the same folder.
+- `examples/audio/scene.json` — 8 modules, 48 parts, 6,930 g. Two-way studio monitor with cabinet frame, 6.5-inch woofer, 1-inch tweeter, waveguide, crossover, amplifier/heatsink, damping/seal, and port/terminals. `design.preset: "studio"`; preview and exploded preview in the same folder.
 
-Both are validated and scaffolded by `scripts/scaffold.mjs`; use them as the starting point for a new archetype, replacing geometry rather than inventing a new engine.
+All three are validated and scaffolded by `scripts/scaffold.mjs`; use them as the starting point for a new archetype, replacing geometry rather than inventing a new engine.
 
 ## Validation rules
 

@@ -150,7 +150,7 @@ The engine writes labels and respects per-view `zoom` and optional `target`. The
 - No additional WebGL resources beyond one LineSegments buffer and one shared micro-surface texture.
 - Stage signatures are CSS only; no extra draw calls.
 - `prefers-reduced-motion` disables stage and connector animations.
-- DPR caps: 2.5 compact / 1.75 desktop; 1024² shadow, 140 dust points, no postprocessing.
+- DPR caps: 2.5 compact / 1.75 desktop; 1024² shadow, 90 dust points, no postprocessing.
 - Stage motifs are decorative (`aria-hidden`); the product name, module list, inspector, and control labels remain semantic.
 - Mobile keeps selected-only pins, pinch, bounded zoom, and a static status bar.
 

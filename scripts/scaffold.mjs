@@ -39,6 +39,11 @@ if (!assembly.passed) {
   process.exit(1);
 }
 
+if (fs.existsSync(outDir) && !fs.statSync(outDir).isDirectory()) {
+  console.error(`FAIL  output path is a file, not a directory: ${outDir}`);
+  console.error('      pass a new or empty directory as the scaffold target.');
+  process.exit(1);
+}
 if (fs.existsSync(outDir) && fs.readdirSync(outDir).length) {
   console.error(`FAIL  output directory is not empty: ${outDir}`);
   console.error('      choose a new directory; scaffold never deletes user files.');
@@ -79,7 +84,7 @@ Research mode: **${spec.research?.mode || 'not recorded'}**.
 Assembly gate: **PASS** (${assembly.unapproved.length} unapproved intersections, ${assembly.internalModules} internal modules, review ${assembly.review.status}).
 
 Before delivery: run \`node check-assembly.mjs scene.json\`, inspect assembled/front/side/top/exploded views, then run the static audit. Never set \`assembly.review.status = "passed"\` without that visual inspection.
-Use \`node "${path.join(bundle, 'scripts', 'audit.mjs').split(path.sep).join('/')}" .\` from this folder to run the static audit.\n`,
+Run the static audit from this folder with \`node <exploded-view-studio>/scripts/audit.mjs .\`, pointing at this toolkit's \`scripts/audit.mjs\` (path omitted so the generated README stays portable).\n`,
   'utf8'
 );
 

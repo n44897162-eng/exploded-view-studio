@@ -194,7 +194,7 @@ Use `references/qa-checklist.md` for exact Puppeteer checks. Headless Chrome `--
 ## Memory and assets
 
 - DPR caps 2.5 mobile / 1.75 desktop; 1024² shadow; no postprocessing.
-- Pause rendering when hidden; share materials/geometries; 140 dust points.
+- Pause rendering when hidden; share materials/geometries; 90 dust points.
 - Keep under ~150k triangles and ~700 draw calls.
 - Local fonts: Space Grotesk, Newsreader, Manrope, IBM Plex Mono (subset WOFF2). Local icons: inline Lucide 1.69.0. Licenses in `LICENSES/`.
 - No remote model, texture, font, or icon requests.
