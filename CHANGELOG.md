@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Engineering hygiene and doc accuracy. No version bump; the shipped template is unchanged.
+
+- Added `.github/workflows/ci.yml`: on Node 20 and 22 it runs `node --check` over `scripts/` and the template JS, validates every example with `validate-spec`, runs the assembly gate, then scaffolds, audits and confirms each `standalone.html` is self-contained.
+- Fixed `scaffold.mjs` writing an absolute machine path into the generated project README (restores the 1.1.0 "no hardcoded paths" guarantee; the README is now portable).
+- Fixed `scaffold.mjs` throwing a raw `ENOTDIR` stack trace when the output path is an existing file; it now fails with a clear message and exit code 1.
+- Corrected the dust-particle count in `SKILL.md` and `references/design-rationale.md` (90, not 140).
+- Added the missing `examples/audio/scene.json` entry to `references/spec-schema.md`; it listed two of the three examples.
+
 ## 1.2.0 — 2026-11-12
 
 Product-specific construction grammar and a third product archetype.

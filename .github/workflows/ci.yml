@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Syntax-check scripts and template
+        run: |
+          for f in scripts/*.mjs assets/template/design.js assets/template/engine.js; do
+            node --check "$f"
+          done
+
+      - name: Validate example specs
+        run: |
+          for scene in examples/*/scene.json; do
+            node scripts/validate-spec.mjs "$scene"
+          done
+
+      - name: Assembly gate on examples
+        run: |
+          for scene in examples/*/scene.json; do
+            node scripts/check-assembly.mjs "$scene"
+          done
+
+      - name: Scaffold, build and audit each example
+        run: |
+          out="$RUNNER_TEMP/out"
+          for scene in examples/*/scene.json; do
+            name=$(basename "$(dirname "$scene")")
+            node scripts/scaffold.mjs "$scene" "$out/$name"
+            node scripts/audit.mjs "$out/$name"
+            if grep -Eq '<script[^>]*src=|<link[^>]*href="styles.css"' "$out/$name/standalone.html"; then
+              echo "standalone.html for $name is not self-contained" >&2
+              exit 1
+            fi
+          done
