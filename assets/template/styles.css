@@ -425,6 +425,15 @@ body[data-chrome="minimal"] .stage-emblem { opacity: .3; }
   .dock-action { font-size: 5.4px; letter-spacing: .02em; }
   .status-center { display: none; }
   .status-left span:nth-of-type(3), .status-left .status-sep { display: none; }
+  /* 320~360px 窄屏：状态栏两侧都收，避免 status-right 被挤出视口 */
+  .status-right span:not(#fpsReadout):not(.status-chip) { display: none; }
+}
+@media (max-width: 400px) {
+  /* 顶栏同样收口：LOCAL RENDER / MODULES 属于装饰性信息，时钟保留 */
+  .top-status > span:not(.clock):not(#moduleCount) { display: none; }
+  .statusbar { padding: 0 10px; font-size: 6px; }
+  .statusbar .status-right { gap: 6px; }
+  .status-left > span:nth-of-type(2) { overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
 }
 
 /* ---------------------------------------------------------- art direction */
