@@ -18,7 +18,9 @@ import { fileURLToPath } from 'node:url';
 
 const EPS = 1e-9;
 const DEFAULT_TOLERANCE = 0.004;
-const SKIP_TYPES = new Set(['plane', 'tube']);
+const SKIP_TYPES = new Set(['plane']);
+
+const numOr = (value, fallback) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
 
 const v = {
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
@@ -33,8 +35,11 @@ const v = {
   }
 };
 
-function eulerAxes(rot) {
-  const [x, y, z] = rot || [0, 0, 0];
+export function eulerAxes(rot) {
+  const safe = Array.isArray(rot) ? rot : [0, 0, 0];
+  const x = numOr(safe[0], 0);
+  const y = numOr(safe[1], 0);
+  const z = numOr(safe[2], 0);
   const c1 = Math.cos(x), s1 = Math.sin(x);
   const c2 = Math.cos(y), s2 = Math.sin(y);
   const c3 = Math.cos(z), s3 = Math.sin(z);
@@ -42,7 +47,7 @@ function eulerAxes(rot) {
   return [
     [c2 * c3, c1 * s3 + c3 * s1 * s2, s1 * s3 - c1 * c3 * s2],
     [-c2 * s3, c1 * c3 - s1 * s2 * s3, c3 * s1 + c1 * s2 * s3],
-    [s2, -c3 * s1, c1 * c2]
+    [s2, -s1 * c2, c1 * c2]
   ];
 }
 
@@ -51,24 +56,28 @@ function partHalfExtents(part) {
   let half;
   if (type === 'box' || !type) {
     const size = Array.isArray(part.size) ? part.size : [0.4, 0.4, 0.4];
-    half = [Number(size[0]) / 2, Number(size[1]) / 2, Number(size[2]) / 2];
-  } else if (type === 'cylinder' || type === 'cone') {
-    const radius = Math.max(Number(part.radius ?? part.radiusTop ?? 0.25), Number(part.radiusBottom ?? 0));
-    half = [radius, Number(part.height ?? 0.6) / 2, radius];
+    half = [numOr(size[0], 0.4) / 2, numOr(size[1], 0.4) / 2, numOr(size[2], 0.4) / 2];
+  } else if (type === 'cylinder') {
+    const radius = Math.max(numOr(part.radiusTop ?? part.radius, 0.25), numOr(part.radiusBottom ?? part.radius, 0.25));
+    half = [radius, numOr(part.height, 0.6) / 2, radius];
+  } else if (type === 'cone') {
+    const radius = numOr(part.radius, 0.3);
+    half = [radius, numOr(part.height, 0.7) / 2, radius];
   } else if (type === 'sphere') {
-    const radius = Number(part.radius ?? 0.3);
+    const radius = numOr(part.radius, 0.3);
     half = [radius, radius, radius];
   } else if (type === 'torus') {
-    const radius = Number(part.radius ?? 0.35) + Number(part.tube ?? 0.04);
-    half = [radius, radius, Number(part.tube ?? 0.04)];
+    const tube = numOr(part.tube, 0.04);
+    const radius = numOr(part.radius, 0.35) + tube;
+    half = [radius, radius, tube];
   } else if (type === 'ring') {
-    const radius = Number(part.outer ?? 0.36);
+    const radius = numOr(part.outer, 0.36);
     half = [radius, radius, 0.003];
   } else {
     half = [0.25, 0.25, 0.25];
   }
   const scale = Array.isArray(part.scale) ? part.scale : [1, 1, 1];
-  return half.map((n, i) => Math.max(0.0001, Math.abs(n * Number(scale[i] ?? 1))));
+  return half.map((n, i) => Math.max(0.0001, Math.abs(n * numOr(scale[i], 1))));
 }
 
 function baseAxes(part) {
@@ -81,7 +90,7 @@ function baseAxes(part) {
 function makeOBB(part, moduleBase) {
   const half = partHalfExtents(part);
   const axes = baseAxes(part);
-  const localPos = Array.isArray(part.pos) ? part.pos.map(Number) : [0, 0, 0];
+  const localPos = Array.isArray(part.pos) ? [0, 1, 2].map(i => numOr(part.pos[i], 0)) : [0, 0, 0];
   const center = v.add(moduleBase, localPos);
   const corners = [];
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
@@ -93,6 +102,41 @@ function makeOBB(part, moduleBase) {
     corners.push(point);
   }
   return { center, half, axes, corners };
+}
+
+function makeTubeOBBs(part, moduleBase) {
+  const points = Array.isArray(part.points) ? part.points : [];
+  const radius = Math.max(0.0001, Math.abs(numOr(part.radius, 0.02)));
+  const obbs = [];
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0raw = Array.isArray(points[i]) ? points[i] : [0, 0, 0];
+    const p1raw = Array.isArray(points[i + 1]) ? points[i + 1] : [0, 0, 0];
+    const p0 = v.add(moduleBase, [0, 1, 2].map(k => numOr(p0raw[k], 0)));
+    const p1 = v.add(moduleBase, [0, 1, 2].map(k => numOr(p1raw[k], 0)));
+    const delta = v.sub(p1, p0);
+    const length = v.length(delta);
+    if (length <= EPS) continue;
+    const zAxis = v.normalize(delta);
+    const up = Math.abs(zAxis[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const xAxis = v.normalize(v.cross(up, zAxis));
+    const yAxis = v.normalize(v.cross(zAxis, xAxis));
+    obbs.push({
+      center: v.scale(v.add(p0, p1), 0.5),
+      half: [radius, radius, length / 2 + radius],
+      axes: [xAxis, yAxis, zAxis]
+    });
+  }
+  if (!obbs.length) {
+    const firstRaw = Array.isArray(points[0]) ? points[0] : [0, 0, 0];
+    const center = v.add(moduleBase, [0, 1, 2].map(k => numOr(firstRaw[k], 0)));
+    obbs.push({ center, half: [radius, radius, radius], axes: eulerAxes([0, 0, 0]) });
+  }
+  return obbs;
+}
+
+function makeOBBs(part, moduleBase) {
+  if ((part.type || 'box') === 'tube') return makeTubeOBBs(part, moduleBase);
+  return [makeOBB(part, moduleBase)];
 }
 
 function projectedRadius(obb, axis) {
@@ -138,6 +182,13 @@ function aabb(obb) {
   return { min, max };
 }
 
+function aabbContains(outer, inner, tolerance) {
+  for (let i = 0; i < 3; i += 1) {
+    if (inner.min[i] < outer.min[i] + tolerance || inner.max[i] > outer.max[i] - tolerance) return false;
+  }
+  return true;
+}
+
 function aabbOverlapRatio(a, b) {
   const A = aabb(a), B = aabb(b);
   const size = (box) => Math.abs((box.max[0] - box.min[0]) * (box.max[1] - box.min[1]) * (box.max[2] - box.min[2]));
@@ -153,35 +204,68 @@ function pairKey(a, b) {
 }
 
 export function checkAssembly(spec, options = {}) {
-  const tolerance = Number(options.tolerance ?? spec?.assembly?.tolerance ?? DEFAULT_TOLERANCE);
-  const assembly = spec?.assembly && typeof spec.assembly === 'object' ? spec.assembly : {};
-  const review = assembly.review && typeof assembly.review === 'object' ? assembly.review : {};
+  const opts = options && typeof options === 'object' ? options : {};
+  const assembly = spec?.assembly && typeof spec.assembly === 'object' && !Array.isArray(spec.assembly) ? spec.assembly : {};
+  const hasOptionTolerance = Object.hasOwn(opts, 'tolerance') && opts.tolerance !== undefined;
+  const hasSpecTolerance = Object.hasOwn(assembly, 'tolerance') && assembly.tolerance !== undefined;
+  const rawTolerance = hasOptionTolerance ? opts.tolerance : hasSpecTolerance ? assembly.tolerance : DEFAULT_TOLERANCE;
+  if (typeof rawTolerance !== 'number' || !Number.isFinite(rawTolerance) || rawTolerance < 0) {
+    throw new Error(`assembly.tolerance must be a finite number >= 0 (received ${JSON.stringify(rawTolerance)})`);
+  }
+  const tolerance = rawTolerance;
+  const review = assembly.review && typeof assembly.review === 'object' && !Array.isArray(assembly.review) ? assembly.review : {};
   const mates = new Map();
   for (const mate of Array.isArray(assembly.mates) ? assembly.mates : []) {
-    if (!Array.isArray(mate?.modules) || mate.modules.length !== 2) continue;
+    if (!mate || typeof mate !== 'object' || !Array.isArray(mate.modules) || mate.modules.length !== 2) continue;
     mates.set(pairKey(mate.modules[0], mate.modules[1]), String(mate.reason || 'declared interface'));
   }
 
   const modules = Array.isArray(spec?.modules) ? spec.modules : [];
   const parts = [];
   modules.forEach((module, moduleIndex) => {
-    const base = (module.base || [0, 0, 0]).map(Number);
+    if (!module || typeof module !== 'object' || Array.isArray(module)) return;
+    const baseRaw = Array.isArray(module.base) ? module.base : [0, 0, 0];
+    const base = [0, 1, 2].map(i => numOr(baseRaw[i], 0));
     const list = Array.isArray(module.parts) ? module.parts : [];
     list.forEach((part, partIndex) => {
-      if (!part || part.collision === false || SKIP_TYPES.has(part.type)) return;
-      const entry = {
-        moduleId: String(module.id ?? moduleIndex),
-        moduleIndex,
-        partIndex,
-        type: part.type || 'box',
-        mat: part.mat || 'body',
-        obb: makeOBB(part, base)
-      };
-      parts.push(entry);
+      if (!part || typeof part !== 'object' || Array.isArray(part) || SKIP_TYPES.has(part.type)) return;
+      const moduleId = String(module.id ?? moduleIndex);
+      const type = part.type || 'box';
+      const mat = part.mat || 'body';
+      const obbs = makeOBBs(part, base);
+      obbs.forEach((obb, obbIndex) => {
+        parts.push({ moduleId, moduleIndex, partIndex, obbIndex, type, mat, obb });
+      });
     });
   });
 
   const internalIds = new Set((Array.isArray(assembly.internal) ? assembly.internal : []).map(String));
+  const externalParts = parts.filter(part => !internalIds.has(part.moduleId));
+  const externalBounds = externalParts.length ? externalParts.reduce((bounds, part) => {
+    const box = aabb(part.obb);
+    for (let i = 0; i < 3; i += 1) {
+      bounds.min[i] = Math.min(bounds.min[i], box.min[i]);
+      bounds.max[i] = Math.max(bounds.max[i], box.max[i]);
+    }
+    return bounds;
+  }, { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }) : null;
+
+  const internalViolations = [];
+  const internalViolationModules = new Set();
+  for (const part of parts) {
+    if (!internalIds.has(part.moduleId)) continue;
+    const box = aabb(part.obb);
+    if (!externalBounds || !aabbContains(externalBounds, box, tolerance)) {
+      internalViolations.push({
+        module: part.moduleId,
+        partIndex: part.partIndex,
+        type: part.type,
+        reason: externalBounds ? 'not enclosed by external modules' : 'no external modules to enclose it'
+      });
+      internalViolationModules.add(part.moduleId);
+    }
+  }
+
   const pairsChecked = [];
   const nested = [];
   const internalHits = [];
@@ -225,6 +309,9 @@ export function checkAssembly(spec, options = {}) {
     internalModuleIds: [...internalIds],
     internalHits: internalHits.length,
     internalDetails: internalHits,
+    internalViolations,
+    internalViolationModules: [...internalViolationModules],
+    internalViolationsCount: internalViolations.length,
     approved: approved.length,
     unapproved,
     mates: [...mates.entries()].map(([key, reason]) => ({ pair: key.split('|'), reason })),
@@ -233,17 +320,18 @@ export function checkAssembly(spec, options = {}) {
       notes: review.notes || '',
       reviewedAt: review.reviewedAt || ''
     },
-    passed: unapproved.length === 0 && review.status === 'passed'
+    passed: unapproved.length === 0 && internalViolations.length === 0 && review.status === 'passed'
   };
 }
 
 export function formatReport(report) {
   const lines = [];
-  const status = report.passed ? 'PASS' : report.unapproved.length ? 'FAIL' : 'REVIEW';
+  const internalViolations = report.internalViolations || [];
+  const status = report.passed ? 'PASS' : report.unapproved.length || internalViolations.length ? 'FAIL' : 'REVIEW';
   lines.push(`${status}  assembly  |  ${report.modules} modules  |  ${report.parts} solid parts  |  tolerance ${report.tolerance}`);
-  lines.push(`      intersections ${report.pairCount} | nested ${report.nested} | internal overlaps ${report.internalHits || 0} | declared interfaces ${report.approved} | unapproved ${report.unapproved.length}`);
+  lines.push(`      intersections ${report.pairCount} | nested ${report.nested} | internal overlaps ${report.internalHits || 0} | internal violations ${internalViolations.length} | declared interfaces ${report.approved} | unapproved ${report.unapproved.length}`);
   if (report.internalModules) {
-    lines.push(`      internal modules declared: ${report.internalModuleIds.join(', ')} (overlaps listed below, not auto-passes)`);
+    lines.push(`      internal modules declared: ${report.internalModuleIds.join(', ')} (containment verified; overlaps listed below)`);
   }
   if (report.review.status !== 'passed') {
     lines.push('      self-review status is not "passed" — inspect assembled views, fix collisions, then set assembly.review.status.');
@@ -252,6 +340,13 @@ export function formatReport(report) {
     lines.push(`  - modules ${item.modules.join(' / ')} | parts ${item.parts.join(' / ')} | ${item.types.join(' / ')} | depth ${item.depth} | overlap ${(item.ratio * 100).toFixed(0)}%`);
   }
   if (report.unapproved.length > 24) lines.push(`  ... ${report.unapproved.length - 24} more unapproved`);
+  if (internalViolations.length) {
+    lines.push(`      internal containment violations: ${(report.internalViolationModules || []).join(', ')}`);
+    for (const item of internalViolations.slice(0, 12)) {
+      lines.push(`  ! internal module ${item.module} | part ${item.partIndex} | ${item.type} | ${item.reason}`);
+    }
+    if (internalViolations.length > 12) lines.push(`  ... ${internalViolations.length - 12} more internal violations`);
+  }
   if (report.internalHits > 0) {
     for (const item of report.internalDetails.slice(0, 12)) {
       lines.push(`  ~ declared internal ${item.modules.join(' / ')} | parts ${item.parts.join(' / ')} | depth ${item.depth} | confirm hidden in visual review`);
@@ -277,7 +372,13 @@ if (isDirect) {
     console.error(`FAIL  cannot read JSON: ${error.message}`);
     process.exit(1);
   }
-  const report = checkAssembly(spec);
+  let report;
+  try {
+    report = checkAssembly(spec);
+  } catch (error) {
+    console.error(`FAIL  ${error.message}`);
+    process.exit(1);
+  }
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify(report, null, 2));
   } else {

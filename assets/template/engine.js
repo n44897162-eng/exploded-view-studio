@@ -5,6 +5,7 @@
 
   const TAU = Math.PI * 2;
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
   const damp = (current, target, lambda, dt) => current + (target - current) * (1 - Math.exp(-lambda * dt));
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -118,7 +119,7 @@
 
   function detectArchetype() {
     const asked = spec.identity && spec.identity.archetype;
-    if (asked && ARCHETYPE_DEFAULTS[asked]) return asked;
+    if (asked && Object.hasOwn(ARCHETYPE_DEFAULTS, asked)) return asked;
     const text = [product.name, product.cn, product.tagline, meta.category, meta.kicker].filter(Boolean).join(' ');
     const rules = [
       ['camera', /(camera|lens|optic|photo|cinema|optical|相机|镜头|光学|影像|摄影)/i],
@@ -129,7 +130,7 @@
       ['robot', /(robot|tool|industrial|machine|hardware|机器人|工具|工业|机械)/i]
     ];
     for (const [archetype, pattern] of rules) if (pattern.test(text)) return archetype;
-    return PRESET_ARCHETYPE[DESIGN.preset] || 'generic';
+    return (Object.hasOwn(PRESET_ARCHETYPE, DESIGN.preset) ? PRESET_ARCHETYPE[DESIGN.preset] : null) || 'generic';
   }
 
   function resolveIdentity() {
@@ -140,9 +141,9 @@
       const override = Array.isArray(asked.views) ? asked.views[index] || {} : {};
       return {
         label: String(override.label || view.label).toUpperCase(),
-        theta: Number.isFinite(Number(override.theta)) ? Number(override.theta) : view.theta,
-        phi: Number.isFinite(Number(override.phi)) ? Number(override.phi) : view.phi,
-        zoom: Number.isFinite(Number(override.zoom)) ? Number(override.zoom) : view.zoom,
+        theta: num(override.theta, view.theta),
+        phi: num(override.phi, view.phi),
+        zoom: num(override.zoom, view.zoom),
         target: Array.isArray(override.target) ? override.target.slice(0, 3) : null
       };
     });
@@ -193,6 +194,7 @@
   setText('#productTagline', product.tagline || 'EXPLODED TECHNICAL VIEW');
   setText('#moduleCount', String(modulesData.length).padStart(2, '0'));
   setText('#moduleCountSmall', String(modulesData.length).padStart(2, '0'));
+  setText('#inspectorFootCount', `${modulesData.length} MODULES / LOCAL`);
   setText('#massTotal', totalMass.toLocaleString('en-US'));
   setText('#massCode', product.massCode || 'SYS-001');
   setText('#massCaption', product.massCaption || 'TOTAL ASSEMBLY');
@@ -204,12 +206,38 @@
   document.title = `${product.name || 'Product'} · Exploded View Studio`;
 
   /* -------------------------------------------------------------- renderer */
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: true,
-    alpha: false,
-    powerPreference: 'high-performance'
-  });
+  function showStageMessage(kickerText, titleText, logText) {
+    let overlay = document.getElementById('boot');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'boot';
+      overlay.className = 'boot';
+      overlay.innerHTML = '<div class="boot-inner"><span class="boot-kicker" id="bootKicker"></span><strong id="bootName"></strong><div class="boot-bar"><i id="bootBar"></i></div><div class="boot-log"><span id="bootLog"></span><span>SYS / 00</span></div></div>';
+      const host = document.getElementById('stage') || document.body;
+      host.appendChild(overlay);
+    }
+    overlay.classList.remove('is-hidden');
+    const kicker = overlay.querySelector('#bootKicker');
+    const name = overlay.querySelector('#bootName');
+    const log = overlay.querySelector('#bootLog');
+    if (kicker) kicker.textContent = kickerText;
+    if (name) name.textContent = titleText;
+    if (log) log.textContent = logText;
+    return overlay;
+  }
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance'
+    });
+  } catch (error) {
+    showStageMessage('RENDERER INITIALIZATION FAILED', 'WEBGL REQUIRED', 'WEBGL IS UNAVAILABLE — ENABLE HARDWARE ACCELERATION OR TRY ANOTHER BROWSER');
+    return;
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
   function syncPixelRatio() {
     const cap = isCompactView() ? 2.5 : 1.75;
@@ -219,21 +247,21 @@
   syncPixelRatio();
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = Number(DESIGN.scene.exposure) || 1.06;
+  renderer.toneMappingExposure = num(DESIGN.scene.exposure, 1.06);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(DESIGN.scene.background || 0x070a0d);
   scene.fog = new THREE.Fog(DESIGN.scene.fog || 0x070a0d, 17, 37);
-  const camera = new THREE.PerspectiveCamera(Number(spec.camera?.fov) || 34, 1, 0.05, 120);
+  const camera = new THREE.PerspectiveCamera(clamp(num(spec.camera?.fov, 34), 1, 119), 1, 0.05, 120);
 
   /* -------------------------------------------------------------- materials */
   const palette = spec.palette || {};
   const accentColor = new THREE.Color(DESIGN.colors.accent || 0xff6b2c);
   const altColor = new THREE.Color(DESIGN.colors.alt || 0x58d8ff);
-  const bodyRoughness = Number.isFinite(Number(DESIGN.scene?.bodyRoughness)) ? Number(DESIGN.scene.bodyRoughness) : 0.48;
-  const bodyMetalness = Number.isFinite(Number(DESIGN.scene?.bodyMetalness)) ? Number(DESIGN.scene.bodyMetalness) : 0.48;
+  const bodyRoughness = num(DESIGN.scene?.bodyRoughness, 0.48);
+  const bodyMetalness = num(DESIGN.scene?.bodyMetalness, 0.48);
   const materialOptions = (options) => new THREE.MeshStandardMaterial({
     side: THREE.FrontSide,
     envMapIntensity: 0.55,
@@ -334,39 +362,41 @@
   const tmpMatrix = new THREE.Matrix4();
 
   function geometryFor(part) {
-    const segments = Math.max(8, Math.min(64, Number(part.segments) || 32));
+    const segments = Math.max(8, Math.min(64, Math.round(num(part.segments, 32))));
     switch (part.type || 'box') {
       case 'cylinder':
         return new THREE.CylinderGeometry(
-          Number(part.radiusTop ?? part.radius ?? 0.25),
-          Number(part.radiusBottom ?? part.radius ?? 0.25),
-          Number(part.height ?? 0.6), segments, 1, false
+          num(part.radiusTop ?? part.radius, 0.25),
+          num(part.radiusBottom ?? part.radius, 0.25),
+          num(part.height, 0.6), segments, 1, false
         );
       case 'cone':
-        return new THREE.ConeGeometry(Number(part.radius ?? 0.3), Number(part.height ?? 0.7), segments);
+        return new THREE.ConeGeometry(num(part.radius, 0.3), num(part.height, 0.7), segments);
       case 'sphere':
-        return new THREE.SphereGeometry(Number(part.radius ?? 0.3), segments, Math.max(8, Math.round(segments * 0.55)));
+        return new THREE.SphereGeometry(num(part.radius, 0.3), segments, Math.max(8, Math.round(segments * 0.55)));
       case 'torus':
-        return new THREE.TorusGeometry(Number(part.radius ?? 0.35), Number(part.tube ?? 0.04), Math.max(6, Math.round(segments * 0.4)), segments);
+        return new THREE.TorusGeometry(num(part.radius, 0.35), num(part.tube, 0.04), Math.max(6, Math.round(segments * 0.4)), segments);
       case 'ring':
-        return new THREE.RingGeometry(Number(part.inner ?? 0.3), Number(part.outer ?? 0.36), segments);
+        return new THREE.RingGeometry(num(part.inner, 0.3), num(part.outer, 0.36), segments);
       case 'plane':
-        return new THREE.PlaneGeometry(Number(part.width ?? 0.5), Number(part.height ?? 0.5));
+        return new THREE.PlaneGeometry(num(part.width, 0.5), num(part.height, 0.5));
       case 'tube': {
         const points = (part.points || []).map(p => new THREE.Vector3(...p));
         if (points.length < 2) return new THREE.BoxGeometry(0.1, 0.1, 0.1);
         const curve = new THREE.CatmullRomCurve3(points);
-        return new THREE.TubeGeometry(curve, Math.max(8, Number(part.tubularSegments) || 32), Number(part.radius ?? 0.02), Math.max(4, Number(part.radialSegments) || 8), false);
+        const tubularSegments = Math.max(8, Math.min(64, Math.round(num(part.tubularSegments, 32))));
+        const radialSegments = Math.max(4, Math.min(24, Math.round(num(part.radialSegments, 8))));
+        return new THREE.TubeGeometry(curve, tubularSegments, num(part.radius, 0.02), radialSegments, false);
       }
       default: {
-        const size = part.size || [0.4, 0.4, 0.4];
-        return new THREE.BoxGeometry(size[0], size[1], size[2]);
+        const size = Array.isArray(part.size) ? part.size : [0.4, 0.4, 0.4];
+        return new THREE.BoxGeometry(num(size[0], 0.4), num(size[1], 0.4), num(size[2], 0.4));
       }
     }
   }
 
   function buildPart(part) {
-    const material = M[part.mat] || M.body;
+    const material = Object.hasOwn(M, part.mat) ? M[part.mat] : M.body;
     const mesh = new THREE.Mesh(geometryFor(part), material);
     mesh.position.fromArray(part.pos || [0, 0, 0]);
     if (part.axis === 'z') mesh.rotation.x = Math.PI / 2;
@@ -382,14 +412,14 @@
   const hemi = new THREE.HemisphereLight(
     DESIGN.scene.hemiSky || 0x9dbdca,
     DESIGN.scene.hemiGround || 0x070b0f,
-    Number(DESIGN.scene.hemiIntensity) || 0.65
+    num(DESIGN.scene.hemiIntensity, 0.65)
   );
   scene.add(hemi);
-  const ambientIntensity = Number(DESIGN.scene.ambientIntensity) || 0;
+  const ambientIntensity = num(DESIGN.scene.ambientIntensity, 0);
   if (ambientIntensity > 0) {
     scene.add(new THREE.AmbientLight(DESIGN.scene.ambient || 0xffffff, ambientIntensity));
   }
-  const key = new THREE.DirectionalLight(DESIGN.scene.key || 0xfff4ea, Number(DESIGN.scene.keyIntensity) || 2.5);
+  const key = new THREE.DirectionalLight(DESIGN.scene.key || 0xfff4ea, num(DESIGN.scene.keyIntensity, 2.5));
   key.position.set(5.6, 9.2, 6.1);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -401,13 +431,13 @@
   key.shadow.camera.bottom = -7;
   key.shadow.bias = -0.0005;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(DESIGN.scene.rim || 0x58d8ff, Number(DESIGN.scene.rimIntensity) || 1.1);
+  const rim = new THREE.DirectionalLight(DESIGN.scene.rim || 0x58d8ff, num(DESIGN.scene.rimIntensity, 1.1));
   rim.position.set(-6.4, 3.6, -5.5);
   scene.add(rim);
-  const fill = new THREE.DirectionalLight(DESIGN.scene.fill || 0xffb58a, Number(DESIGN.scene.fillIntensity) || 0.46);
+  const fill = new THREE.DirectionalLight(DESIGN.scene.fill || 0xffb58a, num(DESIGN.scene.fillIntensity, 0.46));
   fill.position.set(5.1, 1.5, 5.8);
   scene.add(fill);
-  const topPoint = new THREE.PointLight(DESIGN.scene.top || 0x74c7e2, Number(DESIGN.scene.topIntensity) || 2.4, 18, 2);
+  const topPoint = new THREE.PointLight(DESIGN.scene.top || 0x74c7e2, num(DESIGN.scene.topIntensity, 2.4), 18, 2);
   topPoint.position.set(0, 5.8, 1.7);
   scene.add(topPoint);
 
@@ -422,7 +452,7 @@
   const contactShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({
-      map: makeContactShadowTexture(),
+      map: contactShadowTexture,
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -435,20 +465,20 @@
   floorGroup.add(contactShadow);
   const floorRing = new THREE.Mesh(
     new THREE.RingGeometry(2.72, 2.765, 120),
-    new THREE.MeshBasicMaterial({ color: DESIGN.colors.accent || 0xff6b2c, transparent: true, opacity: Number(DESIGN.scene.ringOpacity) || 0.25, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: DESIGN.colors.accent || 0xff6b2c, transparent: true, opacity: num(DESIGN.scene.ringOpacity, 0.25), side: THREE.DoubleSide, depthWrite: false })
   );
   floorRing.rotation.x = -Math.PI / 2;
   floorGroup.add(floorRing);
   const floorRingCyan = new THREE.Mesh(
     new THREE.RingGeometry(2.15, 2.18, 120),
-    new THREE.MeshBasicMaterial({ color: DESIGN.colors.alt || 0x58d8ff, transparent: true, opacity: Number(DESIGN.scene.ring2Opacity) || 0.14, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: DESIGN.colors.alt || 0x58d8ff, transparent: true, opacity: num(DESIGN.scene.ring2Opacity, 0.14), side: THREE.DoubleSide, depthWrite: false })
   );
   floorRingCyan.rotation.x = -Math.PI / 2;
   floorGroup.add(floorRingCyan);
   // A quiet scanning ring, built from a thin torus to avoid extra textures.
   const scanRing = new THREE.Mesh(
     new THREE.TorusGeometry(2.44, 0.006, 6, 140),
-    new THREE.MeshBasicMaterial({ color: DESIGN.colors.scan || 0xdfeef2, transparent: true, opacity: Number(DESIGN.scene.scanOpacity) || 0.16, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: DESIGN.colors.scan || 0xdfeef2, transparent: true, opacity: num(DESIGN.scene.scanOpacity, 0.16), depthWrite: false })
   );
   scanRing.rotation.x = Math.PI / 2;
   floorGroup.add(scanRing);
@@ -586,7 +616,7 @@
     } else if (order === 'kinematic') {
       ranked.sort((a, b) => a.base.y - b.base.y || a.index - b.index);
     }
-    const stagger = clamp(Number(IDENTITY.motion.stagger) || 0, 0, 0.2);
+    const stagger = clamp(num(IDENTITY.motion.stagger, 0), 0, 0.2);
     const span = Math.min(0.58, stagger * Math.max(0, ranked.length - 1));
     ranked.forEach((module, rank) => {
       module.orderRank = rank;
@@ -596,16 +626,21 @@
   applyChoreography();
 
   /* --------------------------------------------------------------- layout */
-  const fitPadding = Number(spec.camera?.fitPadding) || 1.08;
+  const fitPadding = num(spec.camera?.fitPadding, 1.08);
   const fit = { radius: 7, explodedRadius: 10, ratio: 1.35, center: new THREE.Vector3() };
 
   function measureFit() {
-    world.updateMatrixWorld(true);
-    const assembledBox = new THREE.Box3().setFromObject(world);
-    const explodedBox = assembledBox.clone();
+    const assembledBox = new THREE.Box3();
+    const explodedBox = new THREE.Box3();
     modules.forEach(module => {
+      const saved = module.group.position.clone();
+      module.group.position.copy(module.base);
+      module.group.updateMatrixWorld(true);
       reusableBox.setFromObject(module.group);
+      module.group.position.copy(saved);
+      module.group.updateMatrixWorld(true);
       if (reusableBox.isEmpty()) return;
+      assembledBox.union(reusableBox);
       reusableBox.min.add(module.offset);
       reusableBox.max.add(module.offset);
       explodedBox.union(reusableBox);
@@ -624,7 +659,6 @@
     fit.center.copy(assembledSphere.center);
     fit.center.y += assembledSphere.radius * 0.055;
     contactShadow.scale.setScalar(Math.max(1.2, assembledSphere.radius * 1.45));
-    floorGroup.position.y = assembledBox.min.y - 0.12;
     key.shadow.camera.top = Math.max(5, assembledSphere.radius * 2.6);
     key.shadow.camera.bottom = -key.shadow.camera.top;
     key.shadow.camera.left = -key.shadow.camera.top;
@@ -633,18 +667,21 @@
     return fit;
   }
 
-  const cameraConfig = spec.camera || {};
+  const cameraConfig = spec.camera && typeof spec.camera === 'object' ? spec.camera : {};
+  const cameraTarget = Array.isArray(cameraConfig.target) && cameraConfig.target.length === 3
+    ? cameraConfig.target.map(value => num(value, 0))
+    : [0, 0, 0];
   const rig = {
-    theta: Number(cameraConfig.theta) || 0.75,
-    phi: clamp(Number(cameraConfig.phi) || 1.12, 0.2, 1.47),
+    theta: num(cameraConfig.theta, 0.75),
+    phi: clamp(num(cameraConfig.phi, 1.12), 0.2, 1.47),
     radius: 7,
-    target: new THREE.Vector3(...(cameraConfig.target || [0, 0, 0])),
-    goalTheta: Number(cameraConfig.theta) || 0.75,
-    goalPhi: clamp(Number(cameraConfig.phi) || 1.12, 0.2, 1.47),
+    target: new THREE.Vector3(...cameraTarget),
+    goalTheta: num(cameraConfig.theta, 0.75),
+    goalPhi: clamp(num(cameraConfig.phi, 1.12), 0.2, 1.47),
     goalRadius: 7,
-    goalTarget: new THREE.Vector3(...(cameraConfig.target || [0, 0, 0])),
-    minRadius: Number(cameraConfig.minRadius) || 2.2,
-    maxRadius: Number(cameraConfig.maxRadius) || 34,
+    goalTarget: new THREE.Vector3(...cameraTarget),
+    minRadius: num(cameraConfig.minRadius, 2.2),
+    maxRadius: num(cameraConfig.maxRadius, 34),
     minVisibleRadius: 1.2,
     maxVisibleRadius: 20,
     explodeRatio: 1.35,
@@ -669,8 +706,7 @@
     }
   };
 
-  function applyFit(force) {
-    measureFit();
+  function updateRigClamps() {
     rig.explodeRatio = fit.ratio;
     rig.minVisibleRadius = Math.max(1.1, fit.radius * 0.30);
     rig.maxVisibleRadius = Math.max(fit.radius * 1.05, Math.min(20, fit.explodedRadius * 1.12));
@@ -678,6 +714,11 @@
     // Base radius is clamped to the same visible limit; update() also clamps
     // radius*explodeRatio so an exploded view can never zoom into black.
     rig.maxRadius = rig.maxVisibleRadius;
+  }
+
+  function applyFit(force) {
+    measureFit();
+    updateRigClamps();
     if (force || !userAdjusted) {
       rig.radius = fit.radius;
       rig.goalRadius = fit.radius;
@@ -719,6 +760,8 @@
   let lastFrame = performance.now();
   let lastHoverCheck = 0;
   let initialized = false;
+  let stageWidth = 1;
+  let stageHeight = 1;
 
   /* ------------------------------------------------------------------- UI */
   const pinByModule = new Map();
@@ -786,8 +829,12 @@
       return;
     }
     const data = module.data;
-    const specs = Array.isArray(data.specs) ? data.specs.slice(0, 8) : [];
-    const components = Array.isArray(data.components) ? data.components.slice(0, 8) : [];
+    const specs = Array.isArray(data.specs)
+      ? data.specs.slice(0, 8).filter(pair => Array.isArray(pair) && pair.length >= 2)
+      : [];
+    const components = Array.isArray(data.components)
+      ? data.components.slice(0, 8).filter(item => typeof item === 'string')
+      : [];
     const share = moduleShare(module);
     inspector.innerHTML = `
       <div class="ins-topline"><span>${escapeHtml(data.code || 'MODULE')} / ${escapeHtml(data.id)}</span><em>· CALIBRATED</em></div>
@@ -863,7 +910,7 @@
   }
 
   function setExplodeTarget(value) {
-    explodeTarget = clamp(Number(value) || 0, 0, 1);
+    explodeTarget = clamp(num(value, 0), 0, 1);
     const percent = Math.round(explodeTarget * 100);
     setText('#explodeValue', `${percent}%`);
     setText('#separationReadout', String(percent).padStart(2, '0') + '%');
@@ -887,20 +934,26 @@
   function resetAll() {
     selectedId = modules[0]?.data.id || '01';
     setExplodeTarget(0);
+    explodeCurrent = 0;
+    modules.forEach(module => {
+      module.state = 0;
+      module.group.position.copy(module.base);
+    });
     autoOrbit = false;
     userAdjusted = false;
     applyFit(true);
-    rig.goalTheta = Number(cameraConfig.theta) || 0.75;
-    rig.goalPhi = clamp(Number(cameraConfig.phi) || 1.12, 0.2, 1.47);
+    rig.goalTheta = num(cameraConfig.theta, 0.75);
+    rig.goalPhi = clamp(num(cameraConfig.phi, 1.12), 0.2, 1.47);
     rig.goalRadius = fit.radius;
     rig.goalTarget.copy(fit.center);
-    setView('iso', false);
+    setView('iso', true, false);
+    userAdjusted = false;
     syncSelection();
     renderInspector();
     syncAuto();
   }
 
-  function setView(name, markActive = true) {
+  function setView(name, markActive = true, markUserAdjusted = markActive) {
     if (name === 'reset') {
       resetAll();
       return;
@@ -909,14 +962,14 @@
     if (!view) return;
     rig.goalTheta = view.theta;
     rig.goalPhi = view.phi;
-    const zoom = clamp(Number(view.zoom) || 0.98, 0.42, 1.6);
+    const zoom = clamp(num(view.zoom, 0.98), 0.42, 1.6);
     rig.goalRadius = clamp(fit.radius * zoom, rig.minRadius, rig.maxRadius);
     if (Array.isArray(view.target) && view.target.length === 3) {
-      rig.goalTarget.fromArray(view.target);
+      rig.goalTarget.fromArray(view.target.map(value => num(value, 0)));
     } else {
       rig.goalTarget.copy(fit.center);
     }
-    userAdjusted = true;
+    if (markUserAdjusted) userAdjusted = true;
     currentView = name;
     if (markActive) {
       $$('.view-btn').forEach(button => button.classList.toggle('is-active', button.dataset.view === name));
@@ -975,6 +1028,7 @@
       }
       return;
     }
+    if (event.pointerType === 'touch') return;
     const now = performance.now();
     if (now - lastHoverCheck < 65) return;
     lastHoverCheck = now;
@@ -1005,7 +1059,9 @@
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
-    const next = clamp(rig.goalRadius * Math.exp(event.deltaY * 0.0011), rig.minRadius, rig.maxRadius);
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+    const delta = event.deltaY * unit;
+    const next = clamp(rig.goalRadius * Math.exp(delta * 0.0011), rig.minRadius, rig.maxRadius);
     rig.goalRadius = next;
     userAdjusted = true;
     autoOrbit = false;
@@ -1039,6 +1095,12 @@
   canvas.addEventListener('touchend', event => {
     if (event.touches.length < 2) touchState.pinching = false;
   }, { passive: true });
+  canvas.addEventListener('touchcancel', () => {
+    touchState.pinching = false;
+    pointer.active = false;
+    pointer.dragging = false;
+    canvas.classList.remove('is-dragging');
+  }, { passive: true });
 
   $('#explodeBtn').addEventListener('click', () => setExplodeTarget(explodeTarget > 0.5 ? 0 : 1));
   $('#explodeRange').addEventListener('input', event => setExplodeTarget(Number(event.target.value) / 100));
@@ -1053,20 +1115,27 @@
     if (button.dataset.insAct === 'next') selectModule(modules[(index + 1) % modules.length].data.id);
   });
   document.addEventListener('keydown', event => {
-    if (event.target.matches('input, textarea, select')) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target && typeof target.matches === 'function' && target.matches('input, textarea, select')) return;
     if (event.key === 'ArrowRight') { const index = modules.findIndex(m => m.data.id === selectedId); selectModule(modules[(index + 1) % modules.length].data.id); }
     else if (event.key === 'ArrowLeft') { const index = modules.findIndex(m => m.data.id === selectedId); selectModule(modules[(index - 1 + modules.length) % modules.length].data.id); }
     else if (/^[0-9]$/.test(event.key)) { const index = event.key === '0' ? 9 : Number(event.key) - 1; if (modules[index]) selectModule(modules[index].data.id); }
     else if (event.key.toLowerCase() === 'e') setExplodeTarget(explodeTarget > 0.5 ? 0 : 1);
     else if (event.key.toLowerCase() === 'r') resetAll();
     else if (event.key.toLowerCase() === 'f') focusModule(selectedId);
-    else if (event.key === ' ') { event.preventDefault(); autoOrbit = !autoOrbit; syncAuto(); }
+    else if (event.key === ' ') {
+      if (target && typeof target.closest === 'function' && target.closest('button, a, input, textarea, select, [role="button"], [role="option"]')) return;
+      event.preventDefault();
+      autoOrbit = !autoOrbit;
+      syncAuto();
+    }
   });
 
   /* ------------------------------------------------------------------ pins */
   function updatePins() {
-    const width = stage.clientWidth;
-    const height = stage.clientHeight;
+    const width = stageWidth;
+    const height = stageHeight;
     const halfW = width / 2;
     const halfH = height / 2;
     const compact = isCompactView();
@@ -1093,18 +1162,23 @@
   function resize() {
     const width = Math.max(1, stage.clientWidth);
     const height = Math.max(1, stage.clientHeight);
+    stageWidth = width;
+    stageHeight = height;
     syncPixelRatio();
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     measureFit();
+    updateRigClamps();
     if (!userAdjusted) {
       rig.radius = fit.radius;
       rig.goalRadius = fit.radius;
       rig.target.copy(fit.center);
       rig.goalTarget.copy(fit.center);
+    } else {
+      rig.radius = clamp(rig.radius, rig.minVisibleRadius, rig.maxVisibleRadius);
+      rig.goalRadius = clamp(rig.goalRadius, rig.minRadius, rig.maxRadius);
     }
-    rig.explodeRatio = fit.ratio;
     initialized = true;
   }
 
@@ -1143,23 +1217,31 @@
     if (!initialized) return;
 
     if (autoOrbit) {
-      rig.goalTheta += (Number(cameraConfig.autoSpeed) || 0.06) * dt;
+      rig.goalTheta += num(cameraConfig.autoSpeed, 0.06) * dt;
     }
     explodeCurrent = damp(explodeCurrent, explodeTarget, 3.4, dt);
     let floorY = assembledFloorY;
+    let connectorsChanged = false;
     modules.forEach(module => {
-      const delay = clamp(Number(module.delay) || 0, 0, 0.75);
+      const delay = clamp(num(module.delay, 0), 0, 0.75);
       const target = explodeCurrent < 0.001
         ? 0
         : clamp((explodeCurrent - delay) / Math.max(0.001, 1 - delay), 0, 1);
       module.state = damp(module.state, target, 4.4 + (module.index % 3) * 0.35, dt);
       module.group.position.copy(module.base).addScaledVector(module.offset, module.state);
       floorY = Math.min(floorY, module.baseMinY + module.offset.y * module.state);
-      connectorPositions[module.index * 6 + 3] = module.group.position.x;
-      connectorPositions[module.index * 6 + 4] = module.group.position.y;
-      connectorPositions[module.index * 6 + 5] = module.group.position.z;
+      const ix = module.index * 6;
+      const px = module.group.position.x;
+      const py = module.group.position.y;
+      const pz = module.group.position.z;
+      if (connectorPositions[ix + 3] !== px || connectorPositions[ix + 4] !== py || connectorPositions[ix + 5] !== pz) {
+        connectorPositions[ix + 3] = px;
+        connectorPositions[ix + 4] = py;
+        connectorPositions[ix + 5] = pz;
+        connectorsChanged = true;
+      }
     });
-    connectorGeometry.attributes.position.needsUpdate = true;
+    if (connectorsChanged) connectorGeometry.attributes.position.needsUpdate = true;
     const connectorOpacity = IDENTITY.motion.connectors === false ? 0 : Math.min(0.34, explodeCurrent * 0.4);
     connectorMaterial.opacity = connectorOpacity;
     connectorLines.visible = connectorOpacity > 0.008;
@@ -1167,8 +1249,8 @@
     rig.update(dt);
     updatePins();
     updateFps(dt);
-    const ringBase = Number(DESIGN.scene.ringOpacity) || 0.25;
-    const ring2Base = Number(DESIGN.scene.ring2Opacity) || 0.14;
+    const ringBase = num(DESIGN.scene.ringOpacity, 0.25);
+    const ring2Base = num(DESIGN.scene.ring2Opacity, 0.14);
     floorRing.material.opacity = ringBase + Math.sin(now * 0.0013) * 0.035;
     floorRingCyan.material.opacity = ring2Base + Math.sin(now * 0.0011 + 2) * 0.025;
     scanRing.rotation.z = now * 0.00008;
@@ -1188,8 +1270,8 @@
   selectModule(selectedId, { focus: false });
   resize();
   applyFit(true);
-  rig.theta = Number(cameraConfig.theta) || 0.75;
-  rig.phi = clamp(Number(cameraConfig.phi) || 1.12, 0.2, 1.47);
+  rig.theta = num(cameraConfig.theta, 0.75);
+  rig.phi = clamp(num(cameraConfig.phi, 1.12), 0.2, 1.47);
   rig.goalTheta = rig.theta;
   rig.goalPhi = rig.phi;
   rig.radius = fit.radius;
@@ -1198,10 +1280,13 @@
   rig.goalTarget.copy(fit.center);
   rig.explodeRatio = fit.ratio;
   setExplodeTarget(0);
-  setView('iso', false);
+  setView('iso', false, false);
 
-  const resizeObserver = new ResizeObserver(scheduleResize);
-  resizeObserver.observe(stage);
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(scheduleResize);
+    resizeObserver.observe(stage);
+  }
   window.addEventListener('resize', scheduleResize);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleResize);
   if (compactViewport.addEventListener) {
@@ -1233,6 +1318,26 @@
 
   lastFrame = performance.now();
   rafId = requestAnimationFrame(animate);
+
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    showStageMessage('GRAPHICS CONTEXT LOST', 'RESTORING RENDERER', 'WEBGL CONTEXT LOST — WAITING FOR RESTORE');
+  }, false);
+  canvas.addEventListener('webglcontextrestored', () => {
+    const overlay = document.getElementById('boot');
+    if (overlay) {
+      overlay.classList.add('is-hidden');
+      setTimeout(() => overlay.remove(), 520);
+    }
+    if (!rafId) {
+      lastFrame = performance.now();
+      rafId = requestAnimationFrame(animate);
+    }
+  }, false);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

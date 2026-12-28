@@ -462,27 +462,63 @@
     return match ? match.preset : 'aerolab';
   }
 
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  function parseHexColor(value) {
+    const short = value.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])([0-9a-f])?$/i);
+    if (short) return [parseInt(short[1] + short[1], 16), parseInt(short[2] + short[2], 16), parseInt(short[3] + short[3], 16)];
+    const full = value.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i);
+    if (full) return [parseInt(full[1], 16), parseInt(full[2], 16), parseInt(full[3], 16)];
+    return null;
+  }
+
+  function parseRgbColor(value) {
+    const match = value.match(/^rgba?\(\s*([+-]?\d*\.?\d+%?)\s*[,\s]\s*([+-]?\d*\.?\d+%?)\s*[,\s]\s*([+-]?\d*\.?\d+%?)(?:\s*[,/]\s*[+-]?\d*\.?\d+%?)?\s*\)$/i);
+    if (!match) return null;
+    const channel = token => token.endsWith('%')
+      ? Math.round(clamp(parseFloat(token) * 2.55, 0, 255))
+      : Math.round(clamp(parseFloat(token), 0, 255));
+    return [channel(match[1]), channel(match[2]), channel(match[3])];
+  }
+
+  function parseHslColor(value) {
+    const match = value.match(/^hsla?\(\s*([+-]?\d*\.?\d+)(?:deg)?\s*[,\s]\s*([+-]?\d*\.?\d+)%\s*[,\s]\s*([+-]?\d*\.?\d+)%(?:\s*[,/]\s*[+-]?\d*\.?\d+%?)?\s*\)$/i);
+    if (!match) return null;
+    const h = ((parseFloat(match[1]) % 360) + 360) % 360;
+    const s = clamp(parseFloat(match[2]), 0, 100) / 100;
+    const l = clamp(parseFloat(match[3]), 0, 100) / 100;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
   function rgba(color, alpha) {
     const value = String(color || '').trim();
-    const short = value.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
-    const full = value.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
-    const parts = short
-      ? [short[1] + short[1], short[2] + short[2], short[3] + short[3]]
-      : full ? [full[1], full[2], full[3]] : null;
-    if (!parts) return color;
-    const [r, g, b] = parts.map(part => parseInt(part, 16));
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    if (!value) return color;
+    const rgb = parseHexColor(value) || parseRgbColor(value) || parseHslColor(value);
+    if (rgb) return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+    const percent = Number((alpha * 100).toFixed(2));
+    return `color-mix(in srgb, ${value} ${percent}%, transparent)`;
   }
 
   function resolve(spec) {
-    const requested = spec.design || {};
+    const source = spec && typeof spec === 'object' ? spec : {};
+    const requested = source.design && typeof source.design === 'object' ? source.design : {};
     let presetId = requested.preset;
-    if (!presetId || presetId === 'auto' || !THEMES[presetId]) presetId = inferPreset(spec);
-    const theme = THEMES[presetId] || THEMES.aerolab;
+    if (!presetId || presetId === 'auto' || !Object.hasOwn(THEMES, presetId)) presetId = inferPreset(source);
+    const theme = Object.hasOwn(THEMES, presetId) ? THEMES[presetId] : THEMES.aerolab;
     const design = merge(theme, requested);
     design.preset = presetId;
-    design.copy = { ...(COPY_BY_PRESET[presetId] || {}), ...design.copy };
-    design.pattern = requested.pattern || PATTERN_BY_PRESET[presetId] || 'grid';
+    design.copy = { ...(Object.hasOwn(COPY_BY_PRESET, presetId) ? COPY_BY_PRESET[presetId] : {}), ...design.copy };
+    design.pattern = requested.pattern || (Object.hasOwn(PATTERN_BY_PRESET, presetId) ? PATTERN_BY_PRESET[presetId] : 'grid');
     const custom = requested.colors || {};
     if (custom.accent && !custom.accentSoft) {
       design.colors.accentSoft = rgba(custom.accent, 0.13);

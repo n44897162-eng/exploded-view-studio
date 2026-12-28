@@ -394,7 +394,7 @@ body[data-chrome="minimal"] .stage-emblem { opacity: .3; }
 }
 @media (max-width: 620px) {
   :root { --top: 56px; }
-  .top-status .live-dot, .top-status .top-sep, .top-status span:nth-of-type(4) { display: none; }
+  .top-status .live-dot, .top-status .top-sep, .top-status span:nth-of-type(4), .top-status span:nth-of-type(5) { display: none; }
   .brand { padding: 0 13px; }
   .brand-copy small { display: none; }
   .top-status { padding: 0 12px; gap: 6px; }
