@@ -23,16 +23,41 @@ const ARCHETYPES = new Set(['camera', 'quadrotor', 'audio', 'watch', 'robot', 'm
 const STAGE_KINDS = new Set(['aperture', 'rotor', 'waveform', 'turntable', 'cell', 'scan', 'grid']);
 const CONSTRUCTIONS = new Set(['optical', 'radial', 'layered', 'circular', 'kinematic', 'scan', 'linear']);
 const MOTION_ORDERS = new Set(['optical', 'radial', 'layered', 'circular', 'kinematic', 'scan', 'linear']);
+const REMOTE_CSS_PATTERN = /url\s*\(|@import|javascript:|image-set\s*\(|cross-fade\s*\(|\/\/|https?:/i;
+const isFiniteNumber = value => typeof value === 'number' && Number.isFinite(value);
+const isPositiveNumber = value => isFiniteNumber(value) && value > 0;
+const isNonNegativeNumber = value => isFiniteNumber(value) && value >= 0;
+const isVec3 = value => Array.isArray(value) && value.length === 3 && value.every(isFiniteNumber);
 
 export function validateSpec(spec, label = 'spec') {
   const errors = [];
   const warnings = [];
   const fail = message => errors.push(message);
-  const isVec3 = value => Array.isArray(value) && value.length === 3 && value.every(n => Number.isFinite(Number(n)));
-  if (!spec || typeof spec !== 'object') return { errors: ['document is not an object'], warnings, modules: 0, parts: 0, mass: 0 };
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return { errors: ['document is not an object'], warnings, modules: 0, parts: 0, mass: 0 };
   const product = spec.product || {};
-  if (!product.name) fail('product.name is required');
-  if (!Number.isFinite(Number(product.totalMass)) || Number(product.totalMass) <= 0) fail('product.totalMass must be a positive number');
+  if (typeof product.name !== 'string' || !product.name.trim()) fail('product.name is required');
+  if (!isPositiveNumber(product.totalMass)) fail('product.totalMass must be a positive number');
+
+  if (spec.camera !== undefined) {
+    const camera = spec.camera;
+    if (!camera || typeof camera !== 'object' || Array.isArray(camera)) fail('camera must be an object');
+    else {
+      if (camera.fov !== undefined && !(isFiniteNumber(camera.fov) && camera.fov > 0 && camera.fov < 120)) {
+        fail('camera.fov must be a number between 0 and 120');
+      }
+      for (const axis of ['theta', 'phi']) {
+        if (camera[axis] !== undefined && !isFiniteNumber(camera[axis])) fail(`camera.${axis} must be a finite number`);
+      }
+      if (camera.target !== undefined && !isVec3(camera.target)) fail('camera.target must be [x,y,z]');
+      for (const field of ['minRadius', 'maxRadius', 'fitPadding']) {
+        if (camera[field] !== undefined && !isPositiveNumber(camera[field])) fail(`camera.${field} must be a positive number`);
+      }
+      if (camera.autoSpeed !== undefined && !isNonNegativeNumber(camera.autoSpeed)) fail('camera.autoSpeed must be a non-negative number');
+      if (camera.minRadius !== undefined && camera.maxRadius !== undefined && camera.minRadius > camera.maxRadius) {
+        fail('camera.minRadius must not exceed camera.maxRadius');
+      }
+    }
+  }
   if (!Array.isArray(spec.modules)) fail('modules must be an array');
   if (!Array.isArray(spec.modules) || spec.modules.length < 2) fail('at least two modules are required');
   if (Array.isArray(spec.modules) && spec.modules.length > 20) fail('module count above 20 is not supported by the template');
@@ -54,7 +79,7 @@ export function validateSpec(spec, label = 'spec') {
         else {
           for (const [key, value] of Object.entries(design.colors)) {
             if (typeof value !== 'string' || !value.trim()) fail(`design.colors.${key} must be a non-empty CSS token`);
-            else if (/url\s*\(|@import|javascript:/i.test(value)) fail(`design.colors.${key} must not contain remote or script URLs`);
+            else if (REMOTE_CSS_PATTERN.test(value)) fail(`design.colors.${key} must not contain remote or script URLs`);
           }
         }
       }
@@ -63,7 +88,7 @@ export function validateSpec(spec, label = 'spec') {
         else {
           for (const [key, value] of Object.entries(design.scene)) {
             if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) fail(`design.scene.${key} must be a number or CSS/hex color`);
-            else if (typeof value === 'string' && /url\s*\(|@import|javascript:/i.test(value)) fail(`design.scene.${key} must not contain remote or script URLs`);
+            else if (typeof value === 'string' && REMOTE_CSS_PATTERN.test(value)) fail(`design.scene.${key} must not contain remote or script URLs`);
           }
         }
       }
@@ -90,10 +115,10 @@ export function validateSpec(spec, label = 'spec') {
             if (!view || typeof view !== 'object' || Array.isArray(view)) { fail(`${where} must be an object`); return; }
             if (view.label !== undefined && (typeof view.label !== 'string' || !view.label.trim())) fail(`${where}.label must be a non-empty string`);
             for (const axis of ['theta', 'phi']) {
-              if (view[axis] !== undefined && !Number.isFinite(Number(view[axis]))) fail(`${where}.${axis} must be a number`);
+              if (view[axis] !== undefined && !isFiniteNumber(view[axis])) fail(`${where}.${axis} must be a number`);
             }
-            if (view.phi !== undefined && (Number(view.phi) < 0.04 || Number(view.phi) > 1.55)) fail(`${where}.phi must be between 0.04 and 1.55`);
-            if (view.zoom !== undefined && !(Number(view.zoom) >= 0.42 && Number(view.zoom) <= 1.6)) fail(`${where}.zoom must be between 0.42 and 1.6`);
+            if (view.phi !== undefined && isFiniteNumber(view.phi) && (view.phi < 0.04 || view.phi > 1.55)) fail(`${where}.phi must be between 0.04 and 1.55`);
+            if (view.zoom !== undefined && !(isFiniteNumber(view.zoom) && view.zoom >= 0.42 && view.zoom <= 1.6)) fail(`${where}.zoom must be between 0.42 and 1.6`);
             if (view.target !== undefined && !isVec3(view.target)) fail(`${where}.target must be a vec3`);
           });
         }
@@ -101,7 +126,7 @@ export function validateSpec(spec, label = 'spec') {
       if (identity.motion !== undefined) {
         if (!identity.motion || typeof identity.motion !== 'object' || Array.isArray(identity.motion)) fail('identity.motion must be an object');
         else {
-          if (identity.motion.stagger !== undefined && !(Number(identity.motion.stagger) >= 0 && Number(identity.motion.stagger) <= 0.2)) fail('identity.motion.stagger must be between 0 and 0.2');
+          if (identity.motion.stagger !== undefined && !(isFiniteNumber(identity.motion.stagger) && identity.motion.stagger >= 0 && identity.motion.stagger <= 0.2)) fail('identity.motion.stagger must be between 0 and 0.2');
           if (identity.motion.order !== undefined && !MOTION_ORDERS.has(identity.motion.order)) fail(`identity.motion.order must be one of: ${[...MOTION_ORDERS].join(', ')}`);
           if (identity.motion.connectors !== undefined && typeof identity.motion.connectors !== 'boolean') fail('identity.motion.connectors must be a boolean');
         }
@@ -174,7 +199,7 @@ export function validateSpec(spec, label = 'spec') {
           });
         }
       }
-      if (assembly.tolerance !== undefined && (!Number.isFinite(Number(assembly.tolerance)) || Number(assembly.tolerance) < 0 || Number(assembly.tolerance) > 0.1)) {
+      if (assembly.tolerance !== undefined && (!isFiniteNumber(assembly.tolerance) || assembly.tolerance < 0 || assembly.tolerance > 0.1)) {
         fail('assembly.tolerance must be between 0 and 0.1 model units');
       }
       if (assembly.review !== undefined) {
@@ -189,6 +214,8 @@ export function validateSpec(spec, label = 'spec') {
         }
       }
     }
+  } else {
+    warnings.push('assembly block missing: collision review metadata is not recorded');
   }
 
   const modules = Array.isArray(spec.modules) ? spec.modules : [];
@@ -198,33 +225,93 @@ export function validateSpec(spec, label = 'spec') {
 
   modules.forEach((module, index) => {
     const where = `modules[${index}]`;
-    if (!module || typeof module !== 'object') { fail(`${where} is not an object`); return; }
-    if (!module.id) fail(`${where}.id is required`);
+    if (!module || typeof module !== 'object' || Array.isArray(module)) { fail(`${where} is not an object`); return; }
+    if (typeof module.id !== 'string' || !module.id.trim()) fail(`${where}.id is required`);
     else if (seen.has(module.id)) fail(`${where}.id duplicates "${module.id}"`);
     else seen.add(module.id);
-    if (!module.title) fail(`${where}.title is required`);
-    if (!Number.isFinite(Number(module.mass)) || Number(module.mass) <= 0) fail(`${where}.mass must be positive`);
-    else mass += Number(module.mass);
+    if (typeof module.title !== 'string' || !module.title.trim()) fail(`${where}.title is required`);
+    if (!isPositiveNumber(module.mass)) fail(`${where}.mass must be positive`);
+    else mass += module.mass;
     for (const field of ['base', 'offset', 'anchor']) {
       if (module[field] !== undefined && !isVec3(module[field])) fail(`${where}.${field} must be [x,y,z]`);
+    }
+    if (module.specs !== undefined) {
+      if (!Array.isArray(module.specs)) fail(`${where}.specs must be an array of [label, value] pairs`);
+      else {
+        if (module.specs.length > 32) fail(`${where}.specs must contain at most 32 pairs`);
+        module.specs.forEach((pair, pairIndex) => {
+          const pairWhere = `${where}.specs[${pairIndex}]`;
+          if (!Array.isArray(pair) || pair.length !== 2) fail(`${pairWhere} must be a [label, value] pair`);
+          else {
+            if (typeof pair[0] !== 'string' || !pair[0].trim()) fail(`${pairWhere}[0] must be a non-empty string`);
+            if (typeof pair[1] !== 'string' || !pair[1].trim()) fail(`${pairWhere}[1] must be a non-empty string`);
+          }
+        });
+      }
+    }
+    if (module.components !== undefined) {
+      if (!Array.isArray(module.components)) fail(`${where}.components must be an array of strings`);
+      else {
+        if (module.components.length > 32) fail(`${where}.components must contain at most 32 entries`);
+        module.components.forEach((item, itemIndex) => {
+          if (typeof item !== 'string' || !item.trim()) fail(`${where}.components[${itemIndex}] must be a non-empty string`);
+        });
+      }
     }
     if (!Array.isArray(module.parts) || module.parts.length === 0) fail(`${where}.parts must be a non-empty array`);
     else {
       module.parts.forEach((part, partIndex) => {
         const partWhere = `${where}.parts[${partIndex}]`;
-        if (!part || typeof part !== 'object') { fail(`${partWhere} is not an object`); return; }
+        if (!part || typeof part !== 'object' || Array.isArray(part)) { fail(`${partWhere} is not an object`); return; }
         partCount += 1;
         const type = part.type || 'box';
         if (!PART_TYPES.has(type)) fail(`${partWhere}.type "${type}" is not supported`);
         if (part.pos !== undefined && !isVec3(part.pos)) fail(`${partWhere}.pos must be [x,y,z]`);
         if (part.rot !== undefined && !isVec3(part.rot)) fail(`${partWhere}.rot must be [x,y,z]`);
         if (part.scale !== undefined && !isVec3(part.scale)) fail(`${partWhere}.scale must be [x,y,z]`);
-        if (part.mat && !MATERIALS.has(part.mat)) warnings.push(`${partWhere}.mat "${part.mat}" is not a built-in material; the body material will be used`);
-        if (type === 'box' && part.size !== undefined && (!Array.isArray(part.size) || part.size.length !== 3 || !part.size.every(n => Number(n) > 0))) fail(`${partWhere}.size must be [x,y,z]`);
-        if (type === 'cylinder' && !(Number(part.radius ?? part.radiusTop) > 0)) fail(`${partWhere} needs a positive radius`);
-        if (type === 'torus' && !(Number(part.radius) > 0 && Number(part.tube) > 0)) fail(`${partWhere} needs positive radius and tube`);
-        if (type === 'ring' && !(Number(part.outer) > Number(part.inner))) fail(`${partWhere} needs outer > inner`);
-        if (type === 'tube' && (!Array.isArray(part.points) || part.points.length < 2)) fail(`${partWhere}.points must contain at least two [x,y,z] points`);
+        if (part.mat !== undefined) {
+          if (typeof part.mat !== 'string' || !part.mat.trim()) fail(`${partWhere}.mat must be a non-empty string`);
+          else if (Object.prototype.hasOwnProperty.call(Object.prototype, part.mat) || part.mat === '__proto__') fail(`${partWhere}.mat "${part.mat}" is not allowed`);
+          else if (!MATERIALS.has(part.mat)) warnings.push(`${partWhere}.mat "${part.mat}" is not a built-in material; the body material will be used`);
+        }
+        if (part.segments !== undefined && !(Number.isInteger(part.segments) && part.segments >= 1 && part.segments <= 64)) {
+          fail(`${partWhere}.segments must be an integer between 1 and 64`);
+        }
+        const checkPositive = (field, label = field) => {
+          if (part[field] !== undefined && !isPositiveNumber(part[field])) fail(`${partWhere}.${label} must be a positive number`);
+        };
+        if (type === 'box' && part.size !== undefined && (!Array.isArray(part.size) || part.size.length !== 3 || !part.size.every(isPositiveNumber))) {
+          fail(`${partWhere}.size must be [x,y,z] with positive finite numbers`);
+        }
+        if (type === 'cylinder') {
+          for (const field of ['radius', 'radiusTop', 'radiusBottom', 'height']) checkPositive(field);
+        }
+        if (type === 'cone') {
+          checkPositive('radius');
+          checkPositive('height');
+        }
+        if (type === 'sphere') checkPositive('radius');
+        if (type === 'plane') {
+          checkPositive('width');
+          checkPositive('height');
+        }
+        if (type === 'torus' && !(isPositiveNumber(part.radius) && isPositiveNumber(part.tube))) fail(`${partWhere} needs positive radius and tube`);
+        if (type === 'ring' && !(isFiniteNumber(part.outer) && isFiniteNumber(part.inner) && part.inner >= 0 && part.outer > part.inner)) {
+          fail(`${partWhere} needs finite outer > inner >= 0`);
+        }
+        if (type === 'tube') {
+          if (!Array.isArray(part.points) || part.points.length < 2) fail(`${partWhere}.points must contain at least two [x,y,z] points`);
+          else part.points.forEach((point, pointIndex) => {
+            if (!isVec3(point)) fail(`${partWhere}.points[${pointIndex}] must be [x,y,z]`);
+          });
+          checkPositive('radius');
+          if (part.tubularSegments !== undefined && !(Number.isInteger(part.tubularSegments) && part.tubularSegments >= 1 && part.tubularSegments <= 64)) {
+            fail(`${partWhere}.tubularSegments must be an integer between 1 and 64`);
+          }
+          if (part.radialSegments !== undefined && !(Number.isInteger(part.radialSegments) && part.radialSegments >= 1 && part.radialSegments <= 24)) {
+            fail(`${partWhere}.radialSegments must be an integer between 1 and 24`);
+          }
+        }
       });
     }
   });

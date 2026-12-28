@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { isDeepStrictEqual } from 'node:util';
 import { validateSpec } from './validate-spec.mjs';
 import { checkAssembly } from './check-assembly.mjs';
 
@@ -24,6 +25,80 @@ const failures = [];
 const warnings = [];
 const readText = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
 
+function isOnlyTrivia(text) {
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (/\s/.test(ch) || ch === ';') { i += 1; continue; }
+    if (text.startsWith('//', i)) {
+      const end = text.indexOf('\n', i + 2);
+      if (end === -1) return true;
+      i = end + 1;
+      continue;
+    }
+    if (text.startsWith('/*', i)) {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) return false;
+      i = end + 2;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+function extractSceneSpec(source) {
+  const match = /window\.SCENE_SPEC\s*=\s*/.exec(source);
+  if (!match) return { error: 'scene-spec.js does not assign window.SCENE_SPEC' };
+  if (!isOnlyTrivia(source.slice(0, match.index))) return { error: 'scene-spec.js contains executable code before window.SCENE_SPEC' };
+  let pos = match.index + match[0].length;
+  while (pos < source.length) {
+    if (/\s/.test(source[pos])) { pos += 1; continue; }
+    if (source.startsWith('/*', pos)) {
+      const end = source.indexOf('*/', pos + 2);
+      if (end === -1) break;
+      pos = end + 2;
+      continue;
+    }
+    if (source.startsWith('//', pos)) {
+      const end = source.indexOf('\n', pos + 2);
+      if (end === -1) break;
+      pos = end + 1;
+      continue;
+    }
+    break;
+  }
+  if (source[pos] !== '{' && source[pos] !== '[') return { error: 'scene-spec.js assignment is not a JSON object' };
+  const start = pos;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < source.length; i += 1) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{' || ch === '[') depth += 1;
+    else if (ch === '}' || ch === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        if (!isOnlyTrivia(source.slice(i + 1))) return { error: 'scene-spec.js contains executable code outside window.SCENE_SPEC' };
+        const payload = source.slice(start, i + 1);
+        try {
+          return { value: JSON.parse(payload) };
+        } catch (error) {
+          return { error: `scene-spec.js payload is not valid JSON: ${error.message}` };
+        }
+      }
+    }
+  }
+  return { error: 'scene-spec.js payload is truncated' };
+}
+
 for (const file of required) {
   if (!fs.existsSync(path.join(target, file))) failures.push(`missing ${file}`);
 }
@@ -34,14 +109,25 @@ if (!failures.length) {
   const engine = fs.readFileSync(path.join(target, 'engine.js'), 'utf8');
   const design = fs.readFileSync(path.join(target, 'design.js'), 'utf8');
   const specSource = fs.readFileSync(path.join(target, 'scene-spec.js'), 'utf8');
+  const standalone = readText(path.join(target, 'standalone.html'));
 
   const remotePatterns = [
-    /(?:src|href)\s*=\s*["']https?:\/\//i,
-    /url\(\s*["']?https?:\/\//i,
-    /@import\s+url\(\s*["']?https?:\/\//i,
-    /fetch\(\s*["']https?:\/\//i
+    /(?:src|href|poster|action|data)\s*=\s*["']?\s*(?:https?:)?\/\//i,
+    /\bsrcset\s*=\s*["']?[^"'>]*(?:https?:|\/\/)/i,
+    /url\(\s*["']?\s*(?:https?:)?\/\//i,
+    /@import\s+(?:url\(\s*)?["']?\s*(?:https?:)?\/\//i,
+    /@import\s+["']https?:/i,
+    /fetch\(\s*["'`]\s*(?:https?:)?\/\//i,
+    /image-set\s*\(/i,
+    /cross-fade\s*\(/i,
+    /\bXMLHttpRequest\b/,
+    /\bWebSocket\b/,
+    /\bimport\s*\(/
   ];
-  for (const [name, text] of [['index.html', html], ['styles.css', css], ['engine.js', engine], ['design.js', design]]) {
+  for (const [name, text] of [
+    ['index.html', html], ['styles.css', css], ['engine.js', engine], ['design.js', design],
+    ['scene-spec.js', specSource], ['standalone.html', standalone]
+  ]) {
     if (remotePatterns.some(pattern => pattern.test(text))) failures.push(`remote asset reference in ${name}`);
   }
   if (!/<script\s+src=["']design\.js["']/.test(html)) failures.push('index.html does not load design.js');
@@ -66,50 +152,90 @@ if (!failures.length) {
   if (!/Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/.test(engine)) warnings.push('high-DPI viewport cap not found in engine.js');
   if (!/visibilitychange/.test(engine)) warnings.push('visibility pause not found in engine.js');
 
-  const standalone = readText(path.join(target, 'standalone.html'));
   const standaloneMarkup = standalone.replace(/<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/gi, '<script></script>');
   if (/<script\b[^>]*\bsrc\s*=/i.test(standaloneMarkup)) failures.push('standalone.html still references an external script');
   if (/<link\b[^>]*\bhref\s*=\s*["']styles\.css["']/i.test(standaloneMarkup)) failures.push('standalone.html still references an external stylesheet');
   if (!/data:font\/woff2;base64,/.test(standalone)) failures.push('standalone.html does not embed local font data');
   if (!/third-party-licenses/.test(standalone)) failures.push('standalone.html is missing embedded license notices');
-  if (remotePatterns.some(pattern => pattern.test(standalone))) failures.push('remote asset reference in standalone.html');
+
+  const scriptTagPattern = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let scriptMatch;
+  let inlineScriptIndex = 0;
+  while ((scriptMatch = scriptTagPattern.exec(standalone)) !== null) {
+    const attrs = scriptMatch[1];
+    const code = scriptMatch[2];
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const typeMatch = /\btype\s*=\s*["']([^"']+)["']/i.exec(attrs);
+    const type = typeMatch ? typeMatch[1].trim().toLowerCase() : '';
+    if (type && !['text/javascript', 'application/javascript', 'module'].includes(type)) continue;
+    inlineScriptIndex += 1;
+    try {
+      new vm.Script(code, { filename: `standalone.html#script-${inlineScriptIndex}` });
+    } catch (error) {
+      failures.push(`standalone.html inline script ${inlineScriptIndex} has invalid syntax: ${error.message}`);
+    }
+  }
+
+  try {
+    new vm.Script(specSource, { filename: 'scene-spec.js' });
+  } catch (error) {
+    failures.push(`scene-spec.js has invalid syntax: ${error.message}`);
+  }
 
   let spec;
   try {
-    const sandbox = { window: {} };
-    vm.runInNewContext(specSource, sandbox, { timeout: 1500 });
-    spec = sandbox.window.SCENE_SPEC;
+    spec = JSON.parse(fs.readFileSync(path.join(target, 'scene.json'), 'utf8'));
   } catch (error) {
-    failures.push(`cannot evaluate scene-spec.js: ${error.message}`);
+    failures.push(`cannot parse scene.json: ${error.message}`);
   }
-  if (spec) {
-    const result = validateSpec(spec, 'scene-spec');
-    failures.push(...result.errors);
-    warnings.push(...result.warnings);
-    if (result.errors.length === 0) {
-      const collision = checkAssembly(spec);
-      if (collision.unapproved.length) {
-        const pairs = [...new Set(collision.unapproved.map(item => item.modules.join('/')))].slice(0, 6);
-        failures.push(`assembly has ${collision.unapproved.length} unapproved intersections (${pairs.join(', ')}); fix geometry or declare reviewed mates`);
+  if (spec !== undefined) {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+      failures.push('scene.json must contain a JSON object');
+    } else {
+      const extracted = extractSceneSpec(specSource);
+      if (extracted.error) failures.push(extracted.error);
+      else if (!isDeepStrictEqual(extracted.value, spec)) failures.push('scene-spec.js does not match scene.json');
+      const result = validateSpec(spec, 'scene-spec');
+      failures.push(...result.errors);
+      warnings.push(...result.warnings);
+      if (result.errors.length === 0) {
+        let collision;
+        try {
+          collision = checkAssembly(spec);
+        } catch (error) {
+          failures.push(`cannot check assembly: ${error.message}`);
+        }
+        if (collision) {
+          if (collision.unapproved.length) {
+            const pairs = [...new Set(collision.unapproved.map(item => item.modules.join('/')))].slice(0, 6);
+            failures.push(`assembly has ${collision.unapproved.length} unapproved intersections (${pairs.join(', ')}); fix geometry or declare reviewed mates`);
+          }
+          if (collision.internalViolations?.length) {
+            const ids = [...new Set(collision.internalViolations.map(item => item.module))].slice(0, 6);
+            failures.push(`assembly has ${collision.internalViolations.length} internal containment violations (${ids.join(', ')}); internal modules must be enclosed by external modules`);
+          }
+          if (collision.review.status !== 'passed') {
+            failures.push('assembly.review.status must be passed after visual self-review');
+          }
+          if (failures.length === 0) {
+            const parts = result.parts;
+            const size = ['index.html', 'styles.css', 'engine.js', 'design.js', 'scene-spec.js']
+              .map(file => fs.statSync(path.join(target, file)).size)
+              .reduce((sum, value) => sum + value, 0);
+            const standaloneKB = (fs.statSync(path.join(target, 'standalone.html')).size / 1024).toFixed(1);
+            const theme = spec.design?.preset || 'auto';
+            const research = spec.research?.mode || 'missing';
+            const identity = spec.identity?.archetype || 'inferred';
+            const stage = spec.identity?.stage || 'auto';
+            const views = Array.isArray(spec.identity?.views) ? spec.identity.views.map(view => view.label).join('/') : 'auto';
+            console.log(`PASS  ${target}`);
+            console.log(`      ${result.modules} modules | ${parts} parts | ${result.mass} g | ${(size / 1024).toFixed(1)} KB source | ${standaloneKB} KB standalone`);
+            console.log(`      design ${theme} | identity ${identity}/${stage} | views ${views} | research ${research}`);
+            console.log(`      local fonts/icons | stage grammar | connectors | offline standalone | no remote URLs | no debug branches`);
+            console.log(`      assembly ${collision.unapproved.length} unapproved | ${collision.internalModules} internal modules | ${collision.internalHits} internal overlaps | ${collision.internalViolations?.length || 0} internal violations | review ${collision.review.status}`);
+          }
+        }
       }
-      if (collision.review.status !== 'passed') {
-        failures.push('assembly.review.status must be passed after visual self-review');
-      }
-      const parts = result.parts;
-      const size = ['index.html', 'styles.css', 'engine.js', 'design.js', 'scene-spec.js']
-        .map(file => fs.statSync(path.join(target, file)).size)
-        .reduce((sum, value) => sum + value, 0);
-      const standaloneKB = (fs.statSync(path.join(target, 'standalone.html')).size / 1024).toFixed(1);
-      const theme = spec.design?.preset || 'auto';
-      const research = spec.research?.mode || 'missing';
-      const identity = spec.identity?.archetype || 'inferred';
-      const stage = spec.identity?.stage || 'auto';
-      const views = Array.isArray(spec.identity?.views) ? spec.identity.views.map(view => view.label).join('/') : 'auto';
-      console.log(`PASS  ${target}`);
-      console.log(`      ${result.modules} modules | ${parts} parts | ${result.mass} g | ${(size / 1024).toFixed(1)} KB source | ${standaloneKB} KB standalone`);
-      console.log(`      design ${theme} | identity ${identity}/${stage} | views ${views} | research ${research}`);
-      console.log(`      local fonts/icons | stage grammar | connectors | offline standalone | no remote URLs | no debug branches`);
-      console.log(`      assembly ${collision.unapproved.length} unapproved | ${collision.internalModules} internal modules | ${collision.internalHits} internal overlaps | review ${collision.review.status}`);
     }
   }
 }

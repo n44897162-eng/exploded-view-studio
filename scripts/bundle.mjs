@@ -22,7 +22,18 @@ function inlineFonts(css, root) {
 }
 
 function escapeScript(code) {
-  return code.replace(/<\/script/gi, '<\\/script');
+  return code
+    .replace(/<\/script/gi, '<\\/script')
+    .replace(/<\/style/gi, '<\\/style')
+    .replace(/<!--/g, '\\u003c!--')
+    .replace(/<script/gi, match => `\\u003c${match.slice(1)}`);
+}
+
+function escapeStyle(css) {
+  return css
+    .replace(/<\/style/gi, match => `\\3c ${match.slice(1)}`)
+    .replace(/<!--/g, '\\3c !--')
+    .replace(/<script/gi, match => `\\3c ${match.slice(1)}`);
 }
 
 function inlineFile(html, src, code) {
@@ -55,7 +66,7 @@ export function bundleProject(projectDir) {
   let html = readText(htmlPath);
   const cssPath = path.join(root, 'styles.css');
   if (!fs.existsSync(cssPath)) throw new Error(`styles.css not found: ${root}`);
-  const css = inlineFonts(readText(cssPath), root);
+  const css = escapeStyle(inlineFonts(readText(cssPath), root));
   const linkPattern = /<link\b[^>]*href=["']styles\.css["'][^>]*>/i;
   if (!linkPattern.test(html)) throw new Error('styles.css link not found in index.html');
   html = html.replace(linkPattern, () => `<style>\n${css}\n</style>`);
@@ -73,9 +84,13 @@ export function bundleProject(projectDir) {
 
   const licenses = licenseBlock(root);
   if (licenses) {
-    html = html.replace('</body>', () => `<script type="text/plain" id="third-party-licenses">\n${escapeScript(licenses)}\n</script>\n</body>`);
+    const bodyIndex = html.lastIndexOf('</body>');
+    if (bodyIndex === -1) throw new Error('</body> not found in index.html');
+    html = html.slice(0, bodyIndex) + `<script type="text/plain" id="third-party-licenses">\n${escapeScript(licenses)}\n</script>\n` + html.slice(bodyIndex);
   }
-  html = html.replace('</head>', () => '<!-- Self-contained offline build. All CSS, fonts, scripts and licenses are embedded. -->\n</head>');
+  const headIndex = html.lastIndexOf('</head>');
+  if (headIndex === -1) throw new Error('</head> not found in index.html');
+  html = html.slice(0, headIndex) + '<!-- Self-contained offline build. All CSS, fonts, scripts and licenses are embedded. -->\n' + html.slice(headIndex);
   const out = path.join(root, 'standalone.html');
   fs.writeFileSync(out, html, 'utf8');
   return { file: out, bytes: Buffer.byteLength(html), scripts: scripts.length };
