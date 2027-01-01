@@ -8,7 +8,7 @@ import { checkAssembly } from './check-assembly.mjs';
 
 const target = path.resolve(process.argv[2] || '.');
 const required = [
-  'index.html', 'standalone.html', 'styles.css', 'engine.js', 'design.js', 'scene-spec.js', 'vendor/three.min.js',
+  'index.html', 'standalone.html', 'styles.css', 'geometry.js', 'ui.js', 'engine.js', 'design.js', 'scene-spec.js', 'vendor/three.min.js',
   'scene.json', 'check-assembly.mjs',
   'fonts/space-grotesk-latin-wght-normal.woff2',
   'fonts/newsreader-latin-wght-normal.woff2',
@@ -106,10 +106,13 @@ for (const file of required) {
 if (!failures.length) {
   const html = fs.readFileSync(path.join(target, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(target, 'styles.css'), 'utf8');
+  const geometry = fs.readFileSync(path.join(target, 'geometry.js'), 'utf8');
+  const ui = fs.readFileSync(path.join(target, 'ui.js'), 'utf8');
   const engine = fs.readFileSync(path.join(target, 'engine.js'), 'utf8');
   const design = fs.readFileSync(path.join(target, 'design.js'), 'utf8');
   const specSource = fs.readFileSync(path.join(target, 'scene-spec.js'), 'utf8');
   const standalone = readText(path.join(target, 'standalone.html'));
+  const runtimeJs = `${geometry}\n${ui}\n${engine}`;
 
   const remotePatterns = [
     /(?:src|href|poster|action|data)\s*=\s*["']?\s*(?:https?:)?\/\//i,
@@ -125,28 +128,33 @@ if (!failures.length) {
     /\bimport\s*\(/
   ];
   for (const [name, text] of [
-    ['index.html', html], ['styles.css', css], ['engine.js', engine], ['design.js', design],
-    ['scene-spec.js', specSource], ['standalone.html', standalone]
+    ['index.html', html], ['styles.css', css], ['geometry.js', geometry], ['ui.js', ui],
+    ['engine.js', engine], ['design.js', design], ['scene-spec.js', specSource], ['standalone.html', standalone]
   ]) {
     if (remotePatterns.some(pattern => pattern.test(text))) failures.push(`remote asset reference in ${name}`);
   }
   if (!/<script\s+src=["']design\.js["']/.test(html)) failures.push('index.html does not load design.js');
+  if (!/<script\s+src=["']geometry\.js["']/.test(html)) failures.push('index.html does not load geometry.js');
+  if (!/<script\s+src=["']ui\.js["']/.test(html)) failures.push('index.html does not load ui.js');
+  if (!/<script\s+src=["']engine\.js["']/.test(html)) failures.push('index.html does not load engine.js');
   if (!/STUDIO_DESIGN/.test(engine)) failures.push('engine.js does not consume STUDIO_DESIGN');
+  if (!/STUDIO_GEOMETRY/.test(geometry) || !/STUDIO_GEOMETRY/.test(engine)) failures.push('geometry.js/engine.js STUDIO_GEOMETRY hook not wired');
+  if (!/STUDIO_UI/.test(ui) || !/STUDIO_UI/.test(engine)) failures.push('ui.js/engine.js STUDIO_UI hook not wired');
   if (!/--stage-bg/.test(css) || !/data-layout/.test(css)) warnings.push('themed CSS tokens not found in styles.css');
   if (!/data-pattern/.test(css)) warnings.push('pattern hooks not found in styles.css');
   if (!/body\.dataset\.pattern/.test(design) || !/COPY_BY_PRESET/.test(design)) failures.push('pattern/copy art-direction hooks not wired in design.js');
   if (!/@font-face/.test(css) || !/url\(["']?\.\/fonts\//.test(css)) failures.push('local @font-face bundle not found in styles.css');
   if (!/class=["']svg-sprite["']/.test(html) || !/<symbol\s+id=["']i-/.test(html)) failures.push('inline icon sprite not found in index.html');
-  if (!/stageMotifUse/.test(html) || !/DESIGN\.motif/.test(engine)) failures.push('theme motif hook not wired through engine.js');
+  if (!/stageMotifUse/.test(html) || !/DESIGN\.motif/.test(runtimeJs)) failures.push('theme motif hook not wired through template runtime');
   if (!/class=["']stage-signature["']/.test(html) || !/data-stage/.test(css)) failures.push('product stage-signature layer not wired');
-  if (!/stageMethod/.test(html) || !/dataset\.stage/.test(engine)) failures.push('identity/stage method hook not wired');
-  if (!/view-label/.test(html) || !/view-label/.test(engine)) failures.push('dynamic view labels not wired');
-  if (!/connectorPositions/.test(engine) || !/connectorLines/.test(engine)) failures.push('exploded-path connector layer not wired');
+  if (!/stageMethod/.test(html) || !/dataset\.stage/.test(runtimeJs)) failures.push('identity/stage method hook not wired');
+  if (!/view-label/.test(html) || !/view-label/.test(runtimeJs)) failures.push('dynamic view labels not wired');
+  if (!/connectorPositions/.test(runtimeJs) || !/connectorLines/.test(runtimeJs)) failures.push('exploded-path connector layer not wired');
   const uiLabels = ['全部拆解', '收合装配', '下一模块', '聚焦查看'];
-  for (const label of uiLabels) if (!`${html}${engine}`.includes(label)) failures.push(`missing UI label ${label}`);
-  if (/[\uFFFD\uE000-\uF8FF]/.test(`${html}${engine}${design}`)) failures.push('replacement/private-use glyph corruption in template text');
+  for (const label of uiLabels) if (!`${html}${runtimeJs}`.includes(label)) failures.push(`missing UI label ${label}`);
+  if (/[\uFFFD\uE000-\uF8FF]/.test(`${html}${runtimeJs}${design}`)) failures.push('replacement/private-use glyph corruption in template text');
   if (!/floorY\s*=\s*Math\.min\(floorY, module\.baseMinY \+ module\.offset\.y \* module\.state\)/.test(engine)) failures.push('dynamic stage floor fix not found in engine.js');
-  if (/(#topdebug|#matdebug|#explodeddebug|#layoutdebug|#fitdebug|#opacitydebug)/.test(engine)) failures.push('debug branch still present in engine.js');
+  if (/(#topdebug|#matdebug|#explodeddebug|#layoutdebug|#fitdebug|#opacitydebug)/.test(runtimeJs)) failures.push('debug branch still present in template runtime');
   if (!/pointer:\s*coarse/.test(engine)) warnings.push('compact/coarse-pointer mobile handling not found in engine.js');
   if (!/touchstart/.test(engine) || !/touchmove/.test(engine)) warnings.push('pinch/touch handling not found in engine.js');
   if (!/Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/.test(engine)) warnings.push('high-DPI viewport cap not found in engine.js');
@@ -176,10 +184,12 @@ if (!failures.length) {
     }
   }
 
-  try {
-    new vm.Script(specSource, { filename: 'scene-spec.js' });
-  } catch (error) {
-    failures.push(`scene-spec.js has invalid syntax: ${error.message}`);
+  for (const [name, source] of [['design.js', design], ['geometry.js', geometry], ['ui.js', ui], ['engine.js', engine], ['scene-spec.js', specSource]]) {
+    try {
+      new vm.Script(source, { filename: name });
+    } catch (error) {
+      failures.push(`${name} has invalid syntax: ${error.message}`);
+    }
   }
 
   let spec;
@@ -219,7 +229,7 @@ if (!failures.length) {
           }
           if (failures.length === 0) {
             const parts = result.parts;
-            const size = ['index.html', 'styles.css', 'engine.js', 'design.js', 'scene-spec.js']
+            const size = ['index.html', 'styles.css', 'design.js', 'geometry.js', 'ui.js', 'engine.js', 'scene-spec.js']
               .map(file => fs.statSync(path.join(target, file)).size)
               .reduce((sum, value) => sum + value, 0);
             const standaloneKB = (fs.statSync(path.join(target, 'standalone.html')).size / 1024).toFixed(1);

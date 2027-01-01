@@ -86,7 +86,9 @@ try {
     `- \`audit.mjs\` — static offline/security audit; run it before delivery.\n` +
     `- \`validate-spec.mjs\` — spec validator used by the audit.\n` +
     `- \`design.js\` — eight product-adaptive art-direction presets.\n` +
-    `- \`engine.js\` — spec-driven renderer and interaction layer.\n` +
+    `- \`geometry.js\` — procedural 3D part, material, texture and stage builders.\n` +
+    `- \`ui.js\` — HUD, module rail, inspector, 3D pins and control bindings.\n` +
+    `- \`engine.js\` — spec-driven scene orchestration, camera rig and animation loop.\n` +
     `- \`styles.css\` — tokenized workbench UI.\n` +
     `- \`fonts/\` — local subsetted Space Grotesk, Newsreader, Manrope and IBM Plex Mono.\n` +
     `- \`LICENSES/\` — OFL/ISC licenses and asset provenance for offline distribution.\n` +

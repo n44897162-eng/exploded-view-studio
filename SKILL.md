@@ -26,7 +26,7 @@ The scaffold creates `index.html` and a mobile-ready `standalone.html`. It refus
 
 ## Output contract
 
-- `index.html`: modular page with local CSS, Three.js, spec, design, engine.
+- `index.html`: modular page with local CSS, Three.js, spec, design, geometry, UI, and engine.
 - `standalone.html`: one offline HTML with CSS, base64 fonts, Three.js, spec, engine, licenses.
 - `scene.json` + `check-assembly.mjs`: source and collision reviewer, kept for self-review.
 - `README.md`: theme, modules/parts, mass, research mode, assembly result, how to open.

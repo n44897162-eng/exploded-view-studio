@@ -1,5 +1,7 @@
 # Exploded View Studio
 
+[![CI](https://github.com/n44897162-eng/exploded-view-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/n44897162-eng/exploded-view-studio/actions/workflows/ci.yml)
+
 > 中文简介：把一份 JSON 产品描述渲染成可交互的 3D 爆炸图网页；按产品类型生成专属构造顺序、舞台氛围、镜头视角和动作文案，输出完全离线、手机可直接打开的单文件。
 >
 > Version 1.2.0 · Author: n44897162-eng · Category: design & visualization
@@ -50,6 +52,10 @@ The scaffold creates:
 index.html        modular development page
 standalone.html   single offline HTML — send this to a phone
 scene.json        source spec
+design.js         art-direction token resolver
+geometry.js       procedural 3D parts, materials & stage builders
+ui.js             HUD, module rail, inspector & 3D pin controls
+engine.js         scene orchestration, camera rig & render loop
 check-assembly.mjs
 README.md
 fonts/  LICENSES/  vendor/
