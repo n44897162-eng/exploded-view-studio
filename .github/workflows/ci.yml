@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run unit and integration tests
+        run: npm test
+
+      - name: Validate specs and check assembly for all example scenes
+        run: |
+          for scene in examples/camera/scene.json examples/x450/scene.json examples/audio/scene.json; do
+            echo "==> Validating $scene"
+            node scripts/validate-spec.mjs "$scene"
+            echo "==> Checking assembly $scene"
+            node scripts/check-assembly.mjs "$scene"
+          done
+
+      - name: Scaffold and audit all example scenes
+        run: |
+          WORK_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/evs-ci-XXXXXX")"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          for name in camera x450 audio; do
+            echo "==> Scaffolding $name"
+            node scripts/scaffold.mjs "examples/$name/scene.json" "$WORK_DIR/$name"
+            echo "==> Auditing $name"
+            node scripts/audit.mjs "$WORK_DIR/$name"
+          done

@@ -75,6 +75,8 @@ export function bundleProject(projectDir) {
     ['vendor/three.min.js', path.join(root, 'vendor', 'three.min.js')],
     ['design.js', path.join(root, 'design.js')],
     ['scene-spec.js', path.join(root, 'scene-spec.js')],
+    ['geometry.js', path.join(root, 'geometry.js')],
+    ['ui.js', path.join(root, 'ui.js')],
     ['engine.js', path.join(root, 'engine.js')]
   ];
   for (const [src, file] of scripts) {
